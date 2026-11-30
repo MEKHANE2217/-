@@ -1,0 +1,44 @@
+name: 引き継ぎ記録の検査
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  handoff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 過去の記録がそのまま残っていることを確認
+        shell: python
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          RESULT_SHA: ${{ github.sha }}
+        run: |
+          import os
+          import subprocess
+          import sys
+
+          path = "Documents/HANDOFF.md"
+
+          def read_record(commit):
+              entry = subprocess.check_output(["git", "ls-tree", commit, "--", path])
+              if not entry:
+                  return None
+              mode, kind, object_id = entry.split(b"\t", 1)[0].split()
+              if kind != b"blob" or mode not in (b"100644", b"100755"):
+                  sys.exit(f"{path} は通常のファイルとして保存してください。")
+              return subprocess.check_output(["git", "cat-file", "blob", object_id])
+
+          previous = read_record(os.environ["BASE_SHA"])
+          current = read_record(os.environ["RESULT_SHA"])
+          if previous is not None and (current is None or not current.startswith(previous)):
+              sys.exit(f"{path} の過去の記録が変更されています。元の内容を戻し、訂正や引き継ぎは末尾に追記してください。")
+          print("引き継ぎ記録の検査に合格しました。")
